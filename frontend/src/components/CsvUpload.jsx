@@ -13,8 +13,8 @@ export default function CsvUpload() {
   const fileInputRef = useRef(null)
 
   const expectedColumns = [
-    'Degree', 'Specialization', 'CGPA', 'Internships', 'Projects', 
-    'Coding_Skills', 'Communication_Skills', 'Aptitude_Test_Score', 
+    'Age', 'Gender', 'Degree', 'Specialization', 'CGPA', 'Internships', 
+    'Projects', 'Coding_Skills', 'Communication_Skills', 'Aptitude_Test_Score', 
     'Soft_Skills_Rating', 'Certifications', 'Backlogs'
   ]
 

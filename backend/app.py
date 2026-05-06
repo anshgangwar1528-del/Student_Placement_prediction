@@ -1,31 +1,53 @@
-from flask import Flask, request, jsonify, send_file
-from flask_cors import CORS
-import pandas as pd
-import joblib
+import threading
 import os
 import io
+import joblib
+from flask import Flask, request, jsonify, send_file
+from flask_cors import CORS
+from dotenv import load_dotenv
+
+# Load environment variables
+load_dotenv()
 
 app = Flask(__name__)
 frontend_url = os.environ.get('FRONTEND_URL', 'http://localhost:5173')
 CORS(app, resources={r"/*": {"origins": [frontend_url, "https://hiresense-n43o.onrender.com", "http://127.0.0.1:5173"]}})
 
-# Load the actual model pipeline from a path relative to this script.
+# Model configuration
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL_PATH = os.path.join(BASE_DIR, 'Model', 'placement_model.pkl')
 
+model = None
 loading_error = None
-try:
-    if os.path.exists(MODEL_PATH):
-        model = joblib.load(open(MODEL_PATH, 'rb'))
-        print(f"Model successfully loaded from {MODEL_PATH}")
-    else:
-        loading_error = f"Model file not found at {MODEL_PATH}"
-        print(loading_error)
-        model = None
-except Exception as e:
-    loading_error = str(e)
-    print(f"Error loading model from {MODEL_PATH}: {loading_error}")
-    model = None
+loading_status = "Waiting to start..."
+
+def load_model():
+    global model, loading_error, loading_status
+    try:
+        if os.path.exists(MODEL_PATH):
+            loading_status = "Importing heavy libraries (sklearn/numpy)..."
+            print(loading_status)
+            
+            # This is where it usually hangs
+            import sklearn
+            import numpy
+            
+            loading_status = f"Reading model file from {MODEL_PATH}..."
+            print(loading_status)
+            model = joblib.load(MODEL_PATH)
+            
+            loading_status = "Ready"
+            print("Model successfully loaded.")
+        else:
+            loading_error = "Model file not found"
+            loading_status = "Failed: File not found"
+    except Exception as e:
+        loading_error = str(e)
+        loading_status = f"Failed: {loading_error}"
+        print(f"Error loading model: {loading_error}")
+
+# Start background loading
+threading.Thread(target=load_model, daemon=True).start()
 
 # Patch for scikit-learn version mismatch (the '_name_to_fitted_passthrough' error)
 if model is not None:
@@ -52,17 +74,27 @@ if model is not None:
 
 # Expected features based on the model's pipeline
 EXPECTED_FEATURES = [
-    'Age', 'CGPA', 'Internships', 'Projects', 'Coding_Skills',
-    'Communication_Skills', 'Aptitude_Test_Score', 'Soft_Skills_Rating',
-    'Certifications', 'Backlogs', 'Gender', 'Degree', 'Specialization'
+    'Age', 'Gender', 'Degree', 'Specialization', 'CGPA', 'Internships', 
+    'Projects', 'Coding_Skills', 'Communication_Skills', 'Aptitude_Test_Score', 
+    'Soft_Skills_Rating', 'Certifications', 'Backlogs'
 ]
+
+@app.route('/health', methods=['GET'])
+def health():
+    return jsonify({
+        'status': 'success',
+        'model_loaded': model is not None,
+        'loading_status': loading_status,
+        'loading_error': loading_error
+    })
 
 @app.route('/', methods=['GET'])
 def home():
     return jsonify({
         'status': 'success',
-        'message': 'Student Placement Prediction API is running successfully!',
-        'endpoints': ['/predict (POST)', '/predict_csv (POST)']
+        'message': 'Student Placement Prediction API is running!',
+        'model_status': 'Ready' if model is not None else 'Loading in background...',
+        'endpoints': ['/predict (POST)', '/predict_csv (POST)', '/health (GET)']
     })
 
 @app.route('/predict', methods=['POST'])
@@ -74,6 +106,8 @@ def predict_single():
         }), 500
         
     try:
+        print(">>> Request received for /predict. Loading Pandas...", flush=True)
+        import pandas as pd
         data = request.json
         df = pd.DataFrame([data])
         
@@ -116,6 +150,8 @@ def predict_csv():
         return jsonify({'error': 'No selected file'}), 400
         
     try:
+        print(">>> Request received for /predict_csv. Loading Pandas...", flush=True)
+        import pandas as pd
         if file.filename.endswith('.csv'):
             df = pd.read_csv(file)
         elif file.filename.endswith(('.xls', '.xlsx')):
@@ -157,4 +193,5 @@ def predict_csv():
 
 if __name__ == '__main__':
     port = int(os.environ.get("PORT", 5000))
+    print(f"Backend running on http://localhost:{port}")
     app.run(host='0.0.0.0', port=port)
